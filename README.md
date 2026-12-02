@@ -144,3 +144,7 @@ It can't check that the Foundry MCP tool sends the function key, so the output i
 - Your default subscription may be the wrong one, so pass `-SubscriptionId` every time.
 - If NSG priority 300 is taken on the function private endpoint NSG, the second script fails at the last step. Rerun with `-NsgRulePriority` set to a free number.
 - Both scripts only change networking. They leave the function apps, Foundry and storage settings alone.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The scripts change firewall, routing and DNS settings, so use them at your own risk and preview every change with `-WhatIf`.
