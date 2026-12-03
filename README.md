@@ -2,6 +2,8 @@
 
 Three PowerShell scripts for an Azure AI landing zone with public network access disabled, where Foundry agents call MCP tools hosted in Azure Functions that sit in a separate VNet.
 
+Throughout this README, **landing zone** means the environment deployed from the [Azure/bicep-ptn-aiml-landing-zone template using the standalone runbook's 4.2 Zero Trust deployment method](https://github.com/Azure/bicep-ptn-aiml-landing-zone/blob/main/docs/runbook-standalone.md). References to the landing zone VNet, subnets, firewall policy and private DNS describe that deployment's private networking side, separate from the function apps VNet.
+
 The setup they assume:
 
 - A landing zone VNet with a jumpbox subnet, a Foundry agent subnet, and an Azure Firewall that all outbound traffic goes through.
@@ -16,7 +18,7 @@ The scripts take your resource group names as parameters. This README uses `<lan
 
 Adds a `JumpboxAzurePortal` rule group to the landing zone firewall policy so the jumpbox can open the Azure portal and the Foundry portal.
 
-The landing zone sends all outbound traffic through Azure Firewall, and the stock rules only cover bootstrap tooling. Without these, the portals won't load.
+In this 4.2 Zero Trust deployment, the landing zone sends all outbound traffic through Azure Firewall, and the stock rules only cover bootstrap tooling. Without these, the portals won't load.
 
 The group has a deny rule for `*.cloudapp.azure.com` (anyone can register those names, so they shouldn't be reachable) with the lower priority number, so it's checked first. Then come the allow rules, HTTP and HTTPS from the jumpbox subnet only: Microsoft's published portal URL list, a Foundry list assembled from what the portal calls (Microsoft doesn't publish a full one), and wildcards for `*.azure.com`, `*.azure.net` and `*.microsoft.com` so individual blades don't break.
 
