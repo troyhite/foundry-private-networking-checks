@@ -65,7 +65,7 @@ Then look for allow entries in the firewall's `AZFWNetworkRule` log.
 
 ## Agents tab won't load in Foundry
 
-If the Foundry portal opens from the jumpbox but the Agents tab is empty or errors out with public network access disabled, it's usually one of two things.
+If the Foundry portal opens from the jumpbox but the Agents tab is empty or errors out with public network access disabled, it's usually one of three things.
 
 > [!IMPORTANT]
 > **DNS for the project endpoint.** The Agents tab calls `<account>.services.ai.azure.com`, not just the older `cognitiveservices` and `openai` names. If `privatelink.services.ai.azure.com` is missing, or linked to the wrong VNet, that name resolves to a public IP and the call fails with a 403 because public access is off. Hub-managed DNS and custom DNS servers are the usual place this goes wrong. A landing zone that deploys its own DNS creates and links the zone, so this mostly bites environments that bring their own DNS. The firewall script doesn't help here.
@@ -73,11 +73,15 @@ If the Foundry portal opens from the jumpbox but the Agents tab is empty or erro
 > [!IMPORTANT]
 > **Egress blocked by a firewall or proxy.** The Agents tab calls more hosts than the Foundry home page: `ai.azure.com`, `*.ml.azure.com`, `*.api.azureml.ms`, `management.azure.com`, Graph and the Front Door and CDN hosts. A narrow allowlist lets the page load and then breaks the data calls. `Add-PortalFirewallRules.ps1` covers these hosts.
 
-To tell which one you have, open the Agents tab with the browser dev tools Network tab running. For each failed host, run `Resolve-DnsName <host>` and `Test-NetConnection <host> -Port 443` from the jumpbox. Also resolve the account's `services.ai`, `cognitiveservices` and `openai` names.
+> [!IMPORTANT]
+> **Chrome/Edge Local Network Access (LNA) blocking the call.** The Agents tab's own API call goes straight from the browser to `<account>.services.ai.azure.com`, which resolves to a private IP. Chromium's Local Network Access feature blocks a page served from a public origin (`ai.azure.com`) from fetching a private/local address unless the user grants permission or an admin pre-approves it, and aborts the request before it's even sent — DNS, firewall, RBAC and the account itself can all be completely fine and this still fails. The browser console shows `blocked by CORS policy: Permission was denied for this request to access the local address space`, and the Network tab shows the request with no response at all (not a clean status code). This is a per-browser, per-device setting, not an Azure or network config issue, so it can affect one jumpbox/browser and not another even with an otherwise identical deployment. Confirm by calling the same URL with a bearer token outside the browser (`Invoke-WebRequest`/`curl`) — if that succeeds while the browser fails, this is it. Fix per-user by allowing `https://ai.azure.com` at `edge://settings/content/localNetworkAccess` (or the Chrome equivalent), or at fleet scale with the `LocalNetworkAccessAllowedForUrls` enterprise policy (`HKLM\SOFTWARE\Policies\Microsoft\Edge\LocalNetworkAccessAllowedForUrls`, or the matching Chrome policy under `HKLM\SOFTWARE\Policies\Google\Chrome`) listing `https://ai.azure.com` and `[*.]ai.azure.com`.
+
+To tell which one you have, open the Agents tab with the browser dev tools Network and Console tabs running. For each failed host, run `Resolve-DnsName <host>` and `Test-NetConnection <host> -Port 443` from the jumpbox. Also resolve the account's `services.ai`, `cognitiveservices` and `openai` names.
 
 - A public IP and a 403 saying public access is disabled points to DNS.
 - A private IP that works, with other hosts timing out, points to egress. Confirm in the firewall's `AZFWApplicationRule` log.
 - Everything connects but you get 401 or 403 means RBAC. The user needs a data-plane role such as Azure AI User on the project.
+- DNS, egress and RBAC all check out, the request shows no response at all in the Network tab, and the Console tab shows a CORS error mentioning the local address space, means LNA. A same-URL call with a bearer token outside the browser will succeed where the browser fails.
 
 ## Connect the MCP tool to a function app
 
