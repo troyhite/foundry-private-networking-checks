@@ -115,6 +115,37 @@ If that works but the agent still fails, check the firewall's `AZFWNetworkRule` 
 
 Foundry's documented private MCP path is a server on Azure Container Apps with internal ingress. A function app behind a private endpoint isn't a documented target, so if the call never leaves the agent subnet, that's a likely reason.
 
+## A function's own outbound call fails (NTP, Atlassian, anything else it reaches out to)
+
+Everything above gets the agent's call to the function app working. It doesn't cover what the function itself calls outbound once it's running.
+
+If `vnetRouteAllEnabled` is set on the function app, all of its outbound traffic goes through the landing zone firewall, not just the response back to Foundry. Anything the function's own code reaches out to — a third-party API, an NTP server, Atlassian, anything that isn't Azure Storage over a private endpoint — needs its own firewall rule, or it fails on the firewall's side and the agent just gets back whatever the function's error handling returns.
+
+```powershell
+az functionapp config show -g <function-rg> -n <function-app> --query "vnetRouteAllEnabled"
+```
+
+If it's `false`, that outbound traffic skips the VNet (and the firewall) entirely and goes straight out the function's own public path, so it can work in one environment and silently fail in another with nothing else different.
+
+The failure rarely looks like a network problem. A Time function's NTP client (UDP/123, not HTTPS) timed out after exactly its 3-second socket timeout and returned "time service timed out" as a successful tool call — Foundry, the agent, and the function logs all showed success, because the HTTP/MCP call genuinely did succeed. The firewall drop only showed up as the function's own caught exception text.
+
+The fix depends on the protocol:
+
+- **HTTPS to a specific host** (Jira, Confluence, any REST API): an Application Rule with the FQDN, same approach as `Add-PortalFirewallRules.ps1`.
+- **Anything else** (NTP over UDP/123 is the one we've hit): a Network Rule by IP/port/protocol, since Application Rules only do HTTP/HTTPS/MSSQL.
+
+```powershell
+az network firewall policy rule-collection-group collection add-filter-collection `
+  -g <landing-zone-rg> --policy-name <policy> --rule-collection-group-name EastWestFunctions `
+  --name <rule-collection-name> --collection-priority <next-free-priority> --action Allow `
+  --rule-name <rule-name> --rule-type NetworkRule --ip-protocols UDP `
+  --source-addresses <function-outbound-subnet-cidr> --destination-addresses "0.0.0.0/0" --destination-ports 123
+```
+
+Swap in `--rule-type ApplicationRule --protocols Https=443 --target-fqdns <host>` for an HTTPS dependency instead.
+
+Neither script here checks for this. They cover the agent-to-function path and the portal/DNS side; a function's own outbound dependencies are on you to find, per function.
+
 ## Test-FoundryFunctionNetworking.ps1
 
 Checks an environment against everything the two scripts above set up, so you can compare it with a known-good reference. It's read-only unless you add `-Fix`.
